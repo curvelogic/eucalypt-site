@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fetchGitHubFile, gitHubHash, parseGitHubLink, rawUrl, sourceUrl } from "../src/github";
+import { fetchGitHubFile, fileName, gitHubHash, parseGitHubLink, rawUrl, sourceUrl } from "../src/github";
 
 describe("parseGitHubLink", () => {
   it("parses owner, repo, ref and path", () => {
@@ -32,6 +32,12 @@ describe("parseGitHubLink", () => {
     "o/r/main/%E0%A4%A.eu",
   ])("rejects %s", (spec) => {
     expect(parseGitHubLink(spec)).toBeNull();
+  });
+
+  it("names the file tab after the file's base name", () => {
+    expect(fileName(parseGitHubLink("gmorpheme/aoc-2026-eucalypt/main/day01/day01.eu")!)).toBe("day01.eu");
+    expect(fileName(parseGitHubLink("o/r/main/top.eu&L3")!)).toBe("top.eu");
+    expect(fileName(parseGitHubLink("o/r/main/dir/my%20file.eu")!)).toBe("my file.eu");
   });
 
   it("round-trips through its hash", () => {

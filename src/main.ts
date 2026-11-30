@@ -11,9 +11,9 @@ import engine from "../vendor/eucalypt.json";
 import { initEvaluator, run, runExpr, getFormats } from "./evaluator";
 import { createEditor, createViewer } from "./editor";
 import { createOutputView, type OutputView } from "./output";
-import { EXAMPLES } from "./examples";
+import { EXAMPLES, exampleFileName } from "./examples";
 import { decodeState, writeStateToUrl, copyShareLink } from "./share";
-import { fetchGitHubFile, gitHubHash, parseGitHubLink, sourceUrl, type GitHubFile } from "./github";
+import { fetchGitHubFile, fileName, gitHubHash, parseGitHubLink, sourceUrl, type GitHubFile } from "./github";
 import { loadHighlighter } from "./highlight/browser";
 import { EditorView } from "@codemirror/view";
 
@@ -35,6 +35,7 @@ const shareBtn = document.getElementById("share-btn")! as HTMLButtonElement;
 const formatTabs = document.getElementById("format-tabs")!;
 const exampleSelect = document.getElementById("example-select") as HTMLSelectElement;
 const modeSelect = document.getElementById("mode-select") as HTMLSelectElement;
+const fileTab = document.getElementById("file-tab")!;
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
@@ -137,6 +138,7 @@ function populateExamples(): void {
     if (!name) return;
     const example = EXAMPLES.find((e) => e.name === name);
     if (example) {
+      fileTab.textContent = exampleFileName(example.name);
       setSource(example.source);
       setFormat(example.format);
       modeSelect.value = example.mode ?? "unit";
@@ -210,6 +212,7 @@ async function initViewer(file: GitHubFile): Promise<void> {
   const title = document.getElementById("view-title")!;
   const source = document.getElementById("view-source") as HTMLAnchorElement;
   const errorEl = document.getElementById("view-error")!;
+  fileTab.textContent = fileName(file);
   title.textContent = `${file.owner}/${file.repo} · ${file.ref} · ${file.path}`;
   source.href = sourceUrl(file);
   document.title = `${file.path} · Eucalypt Playground`;

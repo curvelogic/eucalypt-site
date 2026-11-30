@@ -122,6 +122,7 @@ try {
     await page.click("#run-btn");
     const out = await page.textContent("#output");
     assert(out.includes("hello: world"), `output ${out}`);
+    assert((await page.textContent("#file-tab")) === "main.eu", "default file tab is not main.eu");
   });
 
   await check("colours YAML, JSON and TOML output in either theme; EDN stays plain", async () => {
@@ -184,6 +185,12 @@ try {
     await page.setViewportSize({ width: 1280, height: 9000 });
   }
 
+  await check("choosing an example names the file tab after it", async () => {
+    await page.selectOption("#example-select", "List Operations");
+    const tab = await page.textContent("#file-tab");
+    assert(tab === "list-operations.eu", `file tab reads ${tab}`);
+  });
+
   await check("compresses share links and reads them back", async () => {
     await page.click("#share-btn");
     await page.waitForFunction(() => document.querySelector("#share-btn").textContent === "Copied!");
@@ -220,6 +227,8 @@ try {
     assert(picked === 5, `${picked} lines picked`);
     const href = await page.getAttribute("#view-source", "href");
     assert(href === `https://github.com/${engine.repository}/blob/${engine.commit}/examples/aoc25/day01.eu#L20-L24`, href);
+    const tab = await page.textContent("#file-tab");
+    assert(tab === "day01.eu", `file tab reads ${tab}`);
     if (shots) await page.screenshot({ path: join(shots, "gh-view.png") });
     await page.click(".cm-lineNumbers .cm-gutterElement:text-is('26')");
     const hash = await page.evaluate(() => location.hash);
