@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { EvalResult } from "../src/evaluator";
-import { EXAMPLES } from "../src/examples";
+import { EXAMPLES, exampleFileName } from "../src/examples";
 
 type Engine = typeof import("../vendor/engine/eucalypt.js");
 let engine: Engine;
@@ -102,5 +102,13 @@ describe("playground examples", () => {
     expect(out.after).toEqual({ count: 42 });
     expect(out).not.toHaveProperty("dice");
     expect(out).not.toHaveProperty("tick");
+  });
+});
+
+describe("exampleFileName", () => {
+  it("names the file tab after the example", () => {
+    expect(exampleFileName("List Operations")).toBe("list-operations.eu");
+    expect(exampleFileName("Hello World")).toBe("hello-world.eu");
+    expect(exampleFileName("?!")).toBe("main.eu");
   });
 });

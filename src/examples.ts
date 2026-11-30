@@ -8,6 +8,15 @@ export interface Example {
   mode?: "unit" | "expr";
 }
 
+/** A file name for an example, for the editor's file tab: "List Operations" is "list-operations.eu". */
+export function exampleFileName(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  return (slug || "main") + ".eu";
+}
+
 export const EXAMPLES: Example[] = [
   {
     name: "Hello World",

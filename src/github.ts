@@ -70,6 +70,11 @@ export function gitHubHash(file: GitHubFile): string {
   return "gh=" + encodePath(file) + lineSuffix(file.lines, "&");
 }
 
+/** The file's base name, for the editor's file tab. */
+export function fileName(file: GitHubFile): string {
+  return file.path.slice(file.path.lastIndexOf("/") + 1);
+}
+
 /** Where the file's content is fetched from. */
 export function rawUrl(file: GitHubFile): string {
   return "https://raw.githubusercontent.com/" + encodePath(file);
