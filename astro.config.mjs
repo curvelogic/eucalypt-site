@@ -38,6 +38,8 @@ const startLight = {
 export default defineConfig({
   site: "https://eucalypt.curvelogic.info",
   trailingSlash: "always",
+  // The playground's evaluator worker (src/eval-worker.ts) is an ES module.
+  vite: { worker: { format: "es" } },
   // Runnable eu blocks in the docs, with output rendered by the engine.
   markdown: { processor: satteri({ mdastPlugins: [runnable] }) },
   integrations: [

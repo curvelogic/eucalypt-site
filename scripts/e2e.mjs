@@ -8,7 +8,9 @@
 // (vendor/fixtures, from scripts/vendor-eucalypt.sh --fixtures); #gh= views
 // are read-only, link back to their source and pick out lines; share links
 // are compressed and still read the old form. The #gh= checks fetch from
-// raw.githubusercontent.com. Runnable blocks in the docs and the homepage
+// raw.githubusercontent.com. Code runs in a worker: every example's output
+// is the engine's own, and Stop ends a run that never finishes while the
+// page stays usable. Runnable blocks in the docs and the homepage
 // tour show their pre-rendered output, load no engine until "Run live" is
 // turned on, then re-run as the source is edited, and stop when it is
 // turned off. The homepage hero goes live on idle and
@@ -98,7 +100,39 @@ await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: 
 const page = await context.newPage();
 const pageErrors = [];
 page.on("pageerror", (e) => pageErrors.push(String(e)));
-const ready = () => page.waitForSelector("#loading-overlay", { state: "hidden" });
+// The overlay goes, then the first run finishes (a #gh= view runs nothing).
+const ready = async () => {
+  await page.waitForSelector("#loading-overlay", { state: "hidden" });
+  await idle();
+};
+/** Wait for the run that is going, if any, to finish. */
+const idle = () => page.waitForFunction(() => document.body.dataset.run !== "running");
+/** Press Run and wait for the result. */
+async function runIt() {
+  await page.click("#run-btn");
+  await idle();
+}
+/** The playground's output, as Copy copies it. */
+async function copied() {
+  await page.click("#copy-btn");
+  return page.evaluate(() => navigator.clipboard.readText());
+}
+/** Replace the editor's contents with `text`. */
+async function typeSource(text) {
+  await page.click("#editor-container .cm-content");
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.press("Delete");
+  await page.evaluate((t) => navigator.clipboard.writeText(t), text);
+  await page.keyboard.press("ControlOrMeta+V");
+}
+
+/** A countdown that runs in constant memory for far longer than any test. */
+const ENDLESS = "c(n): (n = 0) then(0, c(n - 1))\nx: c(1000000000000)";
+
+// The engine on the page, as the site's inline examples run it, to compare
+// the playground's worker against.
+const engineMod = await import(join(root, "vendor/engine/eucalypt.js"));
+await engineMod.default({ module_or_path: readFileSync(join(root, "vendor/engine/eucalypt_bg.wasm")) });
 // A fresh load: a hash-only navigation would instead fire the page's own
 // hashchange reload.
 async function open(url) {
@@ -119,10 +153,65 @@ try {
   });
 
   await check("runs the default example", async () => {
-    await page.click("#run-btn");
+    await runIt();
     const out = await page.textContent("#output");
     assert(out.includes("hello: world"), `output ${out}`);
     assert((await page.textContent("#file-tab")) === "main.eu", "default file tab is not main.eu");
+  });
+
+  await check("runs every example in the worker with the engine's own output", async () => {
+    const names = await page.$$eval("#example-select option", (os) => os.map((o) => o.value).filter(Boolean));
+    assert(names.length > 5, `only ${names.length} examples`);
+    for (const name of names) {
+      await page.selectOption("#example-select", name);
+      await idle();
+      const source = await page.evaluate(() => [...document.querySelectorAll("#editor-container .cm-line")].map((l) => l.textContent).join("\n"));
+      const format = await page.getAttribute("#format-tabs [aria-checked=true]", "data-fmt");
+      const mode = await page.inputValue("#mode-select");
+      const want = JSON.parse((mode === "expr" ? engineMod.evaluate_expr : engineMod.evaluate)(source, format));
+      assert(want.success, `${name} fails on the engine: ${want.error?.message}`);
+      const got = await copied();
+      assert(got === want.output, `${name} (${format}) differs:\n  playground ${JSON.stringify(got)}\n  engine     ${JSON.stringify(want.output)}`);
+    }
+  });
+
+  await check("Stop ends a run that never finishes, and the playground stays usable", async () => {
+    await open(base);
+    await page.selectOption("#steps-select", "4294967295");
+    await typeSource(ENDLESS);
+    await page.click("#run-btn");
+    assert((await page.textContent("#run-btn")).includes("Stop"), "Run did not become Stop");
+    // The page answers while the worker runs, and the time goes up.
+    await page.waitForFunction(() => /Running… [1-9]\d*\.\d s/.test(document.querySelector("#status-indicator").textContent));
+    const t0 = Date.now();
+    await page.evaluate(() => 1);
+    assert(Date.now() - t0 < 500, "the page did not answer while a run was going");
+    await page.click("#run-btn");
+    await idle();
+    assert((await page.textContent("#status-indicator")) === "Stopped", await page.textContent("#status-indicator"));
+    assert(/^Stopped after/.test(await page.textContent("#error-message")), await page.textContent("#error-message"));
+    assert((await page.textContent("#run-btn")).includes("Run"), "Stop did not become Run again");
+    // A fresh worker runs the next code.
+    await typeSource("x: 6 * 7");
+    await runIt();
+    const after = await copied();
+    assert(/^(---\n)?x: 42\n$/.test(after), `output after Stop: ${JSON.stringify(after)}`);
+    assert((await page.textContent("#problems-count")) === "No problems", "the stop is still reported");
+  });
+
+  await check("a run over the step limit says how to raise it; Esc stops a run", async () => {
+    await open(base);
+    await page.selectOption("#steps-select", "1000000");
+    await typeSource(ENDLESS);
+    await runIt();
+    const notes = await page.textContent("#error-notes");
+    assert(/step limit is 1,000,000 steps; choose a higher one/.test(notes), `notes: ${notes}`);
+    await page.selectOption("#steps-select", "4294967295");
+    await page.click("#run-btn");
+    await page.waitForFunction(() => document.body.dataset.run === "running");
+    await page.keyboard.press("Escape");
+    await idle();
+    assert((await page.textContent("#status-indicator")) === "Stopped", "Esc did not stop the run");
   });
 
   await check("colours YAML, JSON and TOML output in either theme; EDN stays plain", async () => {
@@ -323,6 +412,20 @@ try {
     }
   });
 
+  await check("a docs block too long to run live shows its output and opens in the playground", async () => {
+    await page.goto(new URL("/docs/guide/advent-of-code/", base).href);
+    const block = page.locator("[data-run]").filter({ hasText: "times(+ 3, 100000, 0)" });
+    assert((await block.count()) === 1, `${await block.count()} blocks for times(+ 3, 100000, 0)`);
+    assert((await block.locator("[data-run-out]").textContent()).includes("final: 300000"), "no pre-rendered output");
+    assert((await block.locator(".gg-run-note").textContent()) === "too long to run live", "no note in place of Run live");
+    assert((await block.locator("[data-run-btn]").count()) === 0, "it has a Run live toggle");
+    const href = await block.locator("[data-run-link]").getAttribute("href");
+    assert(href.startsWith("/play/#z="), `playground link ${href}`);
+    // It runs in the playground, at the default limit.
+    await open(new URL(href, base).href);
+    assert((await copied()).includes("final: 300000"), "the playground did not run it");
+  });
+
   await check("docs blocks show their output and load no engine until Run live", async () => {
     const wasm = [];
     const onRequest = (r) => r.url().endsWith(".wasm") && wasm.push(r.url());
@@ -469,7 +572,7 @@ try {
     await page.click("#editor-container .cm-content");
     await page.keyboard.press("ControlOrMeta+A");
     await page.keyboard.type("x: no-such-name");
-    await page.click("#run-btn");
+    await runIt();
     assert((await page.textContent("#problems-count")) === "1 error", await page.textContent("#problems-count"));
     assert(await page.isVisible("#error-message"), "the error is not shown");
     assert(await page.isHidden("#output"), "the output is still shown");

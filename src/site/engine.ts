@@ -35,10 +35,18 @@ function load(): Promise<Engine> {
 
 export type Format = "yaml" | "json" | "toml";
 
-/** Evaluate a unit and return the engine's result envelope. */
-export async function evaluate(source: string, format: Format): Promise<EvalResult> {
+/**
+ * Evaluate a unit and return the engine's result envelope: with the
+ * engine's default step limit, as the site's inline examples run in the
+ * browser, or with `maxSteps`, as the playground runs.
+ */
+export async function evaluate(source: string, format: Format, maxSteps?: number): Promise<EvalResult> {
   const mod = await load();
-  return JSON.parse(mod.evaluate(source, format)) as EvalResult;
+  const json =
+    maxSteps === undefined
+      ? mod.evaluate(source, format)
+      : mod.evaluate_with_options(source, format, JSON.stringify({ max_steps: maxSteps }));
+  return JSON.parse(json) as EvalResult;
 }
 
 /** Evaluate a unit that must succeed; fail the build otherwise. */

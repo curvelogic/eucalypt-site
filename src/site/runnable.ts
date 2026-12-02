@@ -12,6 +12,11 @@
  * browser engine; they are listed in BROWSER_CANNOT_RUN and shown as plain
  * code.
  *
+ * A block "Run live" runs on the page with the engine's default step limit,
+ * so it fails fast. A fence that needs more steps than that but runs within
+ * the playground's limit (src/runner.ts) keeps its output and its playground
+ * link, where it runs in a worker, but has no "Run live".
+ *
  * The block is a wrapper around two ordinary code nodes, the source and its
  * output, so Expressive Code highlights both as it does any other block. The
  * browser side is src/site/run-blocks.ts.
@@ -20,6 +25,7 @@ import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { MdastPluginEntry } from "satteri";
 import { evaluate, playLink } from "./engine";
+import { DEFAULT_STEPS } from "../runner";
 
 /** Just enough of mdast and hast for this plugin. */
 interface Node {
@@ -51,32 +57,12 @@ const BROWSER_CANNOT_RUN: { page: string; contains: string; reason: string }[] =
   {
     page: "docs/guide/advent-of-code.md",
     contains: "dijkstra(moves, goal?, start): {",
-    reason: "Dijkstra over a 141 × 141 grid takes more steps than the browser engine's step limit allows",
-  },
-  {
-    page: "docs/guide/advent-of-code.md",
-    contains: "the stones that stone `x` becomes in one step",
-    reason: "75 blinks take more steps than the browser engine's step limit allows",
-  },
-  {
-    page: "docs/guide/advent-of-code.md",
-    contains: "run(100000, 1)",
-    reason: "100,000 iterations take more steps than the browser engine's step limit allows",
-  },
-  {
-    page: "docs/guide/advent-of-code.md",
-    contains: "times(+ 3, 100000, 0)",
-    reason: "100,000 iterations take more steps than the browser engine's step limit allows",
-  },
-  {
-    page: "docs/guide/advent-of-code.md",
-    contains: "iterate(+ 3, 0) nth(100000)",
-    reason: "100,000 iterations take more steps than the browser engine's step limit allows",
+    reason: "Dijkstra over a 141 × 141 grid needs more memory than the browser engine's heap limit allows",
   },
   {
     page: "docs/guide/dicts.md",
     contains: '` "the side of the grid"',
-    reason: "a 141 × 141 grid search takes more steps than the browser engine's step limit allows",
+    reason: "a 141 × 141 grid search takes about 55 million steps, more than the playground's default limit",
   },
 ];
 
@@ -109,20 +95,31 @@ const leaf = (hast: Element): Node => ({
 
 /**
  * The header of a runnable block: its language, the link and the "Run
- * live" toggle, which stays hidden until the page's script shows it.
+ * live" toggle, which stays hidden until the page's script shows it. A
+ * block too long to run live has a note in place of the toggle.
  */
-const header = (link: string): Node =>
+const header = (link: string, live: boolean): Node =>
   leaf(
     el("div", { className: ["gg-run-h"] }, [
       el("span", {}, [text("eu")]),
       el("span", { className: ["sp"] }),
+      live
+        ? null
+        : el("span", { className: ["gg-run-note"], title: "Too long to run on the page; the playground runs it in the background" }, [
+            text("too long to run live"),
+          ]),
       el("a", { href: link, dataRunLink: "" }, [text("Open in the playground ↗")]),
-      el("button", { type: "button", className: ["gg-run-btn"], dataRunBtn: "", ariaPressed: "false", hidden: true }, [
-        el("span", { className: ["sw"], ariaHidden: "true" }),
-        el("span", { className: ["lbl"] }, [text("Run live")]),
-      ]),
-    ]),
+      live
+        ? el("button", { type: "button", className: ["gg-run-btn"], dataRunBtn: "", ariaPressed: "false", hidden: true }, [
+            el("span", { className: ["sw"], ariaHidden: "true" }),
+            el("span", { className: ["lbl"] }, [text("Run live")]),
+          ])
+        : null,
+    ].filter((x) => x !== null)),
   );
+
+/** Whether a failed result is the engine's step limit. */
+const stepLimit = (result: { error?: { message: string } }) => /did not terminate/.test(result.error?.message ?? "");
 
 /** The Sätteri mdast plugin, one instance per page. */
 export const runnable: MdastPluginEntry = ({ fileURL }) => {
@@ -135,10 +132,13 @@ export const runnable: MdastPluginEntry = ({ fileURL }) => {
       if (node.lang !== "eu" || (node.meta ?? "").split(/\s+/).includes("notest")) return;
       const source = node.value;
       const where = `${page}: the eu fence starting ${JSON.stringify(source.split("\n").find((l) => l.trim()) ?? "")}`;
-      const result = await evaluate(source, "yaml");
+      let result = await evaluate(source, "yaml");
+      // Too long to run live: render it as the playground runs it.
+      const live = !stepLimit(result);
+      if (!live) result = await evaluate(source, "yaml", DEFAULT_STEPS);
       const known = BROWSER_CANNOT_RUN.find((x) => x.page === page && source.includes(x.contains));
       if (known) {
-        if (result.success) throw new Error(`${where} runs in the browser now: take it out of BROWSER_CANNOT_RUN`);
+        if (result.success) throw new Error(`${where} runs in the playground now: take it out of BROWSER_CANNOT_RUN`);
         pending.delete(known);
         return;
       }
@@ -147,7 +147,7 @@ export const runnable: MdastPluginEntry = ({ fileURL }) => {
       }
       const output = result.output.replace(/^---\n/, "").replace(/\n+$/, "");
       const block = wrap("div", { className: ["gg-run", "not-content"], dataRun: "", dataSource: source, dataFormat: "yaml" }, [
-        header(await playLink(source)),
+        header(await playLink(source), live),
         wrap("div", { className: ["gg-run-src"], dataRunSrc: "" }, [{ type: "code", lang: "eu", meta: node.meta, value: source }]),
         wrap("div", { className: ["gg-run-out"], dataRunOut: "" }, [
           leaf(el("span", { className: ["gg-run-oh"] }, [text("output")])),
@@ -158,7 +158,7 @@ export const runnable: MdastPluginEntry = ({ fileURL }) => {
     },
     after() {
       for (const x of pending) {
-        throw new Error(`${page}: no eu fence containing ${JSON.stringify(x.contains)} fails in the browser; update BROWSER_CANNOT_RUN`);
+        throw new Error(`${page}: no eu fence containing ${JSON.stringify(x.contains)} fails in the playground; update BROWSER_CANNOT_RUN`);
       }
     },
   };

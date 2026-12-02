@@ -2,7 +2,8 @@
 /**
  * /play: the playground, inside the site's shell, laid out as the Ghost
  * Gum design's /play: Share in the header; a toolbar with the example
- * picker, the input mode, the format tabs and Run; source and output side
+ * picker, the input mode, the step limit, the format tabs and Run (Stop
+ * while a run is going); source and output side
  * by side (stacked on a phone); the problems panel; and a status line with
  * the engine. src/main.ts wires it up. No grove here: the editor fills the
  * page.
@@ -27,6 +28,12 @@ import Site from "../../layouts/Site.astro";
           <option value="expr">Expr</option>
         </select>
       </label>
+      <label class="tb-field">
+        <span class="sr-only">Step limit</span>
+        <select id="steps-select" title="Step limit: a run that takes more steps stops with an error. Stop (or Esc) ends a run at any time.">
+          <option value="50000000">50M steps</option>
+        </select>
+      </label>
       <span class="tb-space"></span>
       <div id="format-tabs" class="fmts" role="radiogroup" aria-label="Output format">
         {
@@ -37,7 +44,7 @@ import Site from "../../layouts/Site.astro";
           ))
         }
       </div>
-      <button id="run-btn" class="run" type="button" title="Run (Ctrl+Enter)">▶ Run <kbd id="run-key">Ctrl ↵</kbd></button>
+      <button id="run-btn" class="run" type="button" title="Run (Ctrl+Enter)"><span id="run-label">▶ Run</span> <kbd id="run-key">Ctrl ↵</kbd></button>
     </div>
 
     <div id="view-bar" class="viewer-only">

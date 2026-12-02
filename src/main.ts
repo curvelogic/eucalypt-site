@@ -8,7 +8,7 @@
 import "../styles/playground.css";
 import "../vendor/highlight.css";
 import engine from "../vendor/eucalypt.json";
-import { initEvaluator, run, runExpr, getFormats } from "./evaluator";
+import { createRunner, formatElapsed, playgroundNotes, DEFAULT_STEPS, STEP_LIMITS, type Runner } from "./runner";
 import { createEditor, createViewer } from "./editor";
 import { createOutputView, type OutputView } from "./output";
 import { EXAMPLES, exampleFileName } from "./examples";
@@ -31,6 +31,8 @@ const errorMessage = document.getElementById("error-message")!;
 const errorNotes = document.getElementById("error-notes")!;
 const statusIndicator = document.getElementById("status-indicator")!;
 const runBtn = document.getElementById("run-btn")! as HTMLButtonElement;
+const runLabel = document.getElementById("run-label")!;
+const stepsSelect = document.getElementById("steps-select") as HTMLSelectElement;
 const shareBtn = document.getElementById("share-btn")! as HTMLButtonElement;
 const formatTabs = document.getElementById("format-tabs")!;
 const exampleSelect = document.getElementById("example-select") as HTMLSelectElement;
@@ -41,8 +43,11 @@ const fileTab = document.getElementById("file-tab")!;
 
 let editor: EditorView | null = null;
 let output: OutputView | null = null;
-let isRunning = false;
+let runner: Runner | null = null;
 let format = "yaml";
+/** Counts runs, so only the latest one updates the page. */
+let generation = 0;
+let ticker: ReturnType<typeof setInterval> | undefined;
 
 /** File extensions for the output tab's name. */
 const EXTENSIONS: Record<string, string> = { text: "txt" };
@@ -71,46 +76,77 @@ function getMode(): "unit" | "expr" {
 
 // ── Evaluation ────────────────────────────────────────────────────────────────
 
-function runCode(): void {
-  if (isRunning) return;
-  isRunning = true;
-  runBtn.disabled = true;
-  statusIndicator.textContent = "";
-  statusIndicator.className = "";
-
+/**
+ * Run the code in the evaluator worker. The page stays responsive while it
+ * runs: Run becomes Stop, and the status shows the time so far. A run
+ * started while another is going (Ctrl/Cmd+Enter, a format tab, an
+ * example) replaces it.
+ */
+async function runCode(): Promise<void> {
+  if (!runner) return;
+  const run = ++generation;
   const source = getSource();
   const mode = getMode();
-  outputLabel.textContent = `output.${EXTENSIONS[format] ?? format}`;
+  const fmt = format;
+  const maxSteps = Number(stepsSelect.value) || DEFAULT_STEPS;
+  outputLabel.textContent = `output.${EXTENSIONS[fmt] ?? fmt}`;
 
   // Persist state in URL
-  void writeStateToUrl({ source, format, mode });
+  void writeStateToUrl({ source, format: fmt, mode });
 
-  // Run synchronously (WASM is sync)
-  try {
-    const result = mode === "expr" ? runExpr(source, format) : run(source, format);
-    if (result.success && result.output !== undefined) {
-      output?.show(result.output, format);
-      outputEl.classList.remove("hidden");
-      showProblems(null);
-      statusIndicator.textContent = "✓";
-      statusIndicator.className = "success";
-    } else if (result.error) {
-      output?.show("", format);
-      outputEl.classList.add("hidden");
-      showProblems(result.error.message, result.error.notes ?? []);
-      statusIndicator.textContent = "✗";
-      statusIndicator.className = "error";
-    }
-  } catch (e) {
-    output?.show("", format);
+  const started = performance.now();
+  const elapsed = () => formatElapsed(performance.now() - started);
+  setRunning(true);
+  clearInterval(ticker);
+  statusIndicator.textContent = "";
+  statusIndicator.className = "running";
+  ticker = setInterval(() => {
+    statusIndicator.textContent = `Running… ${elapsed()}`;
+  }, 100);
+
+  const outcome = await runner.run({ source, format: fmt, mode, maxSteps });
+  if (run !== generation) return;
+  clearInterval(ticker);
+  setRunning(false);
+  const took = performance.now() - started;
+  // A quick run shows just its tick, as before; a slow one, its time too.
+  const time = took >= 1000 ? ` ${formatElapsed(took)}` : "";
+
+  if (outcome.kind === "stopped") {
+    output?.show("", fmt);
     outputEl.classList.add("hidden");
-    showProblems(String(e));
-    statusIndicator.textContent = "✗";
+    showProblems(`Stopped after ${elapsed()}, before the run finished.`);
+    statusIndicator.textContent = "Stopped";
+    statusIndicator.className = "error";
+    return;
+  }
+  const result = outcome.result;
+  if (result.success && result.output !== undefined) {
+    output?.show(result.output, fmt);
+    outputEl.classList.remove("hidden");
+    showProblems(null);
+    statusIndicator.textContent = `✓${time}`;
+    statusIndicator.className = "success";
+  } else {
+    output?.show("", fmt);
+    outputEl.classList.add("hidden");
+    showProblems(result.error?.message ?? "No output", playgroundNotes(result.error?.notes ?? [], maxSteps));
+    statusIndicator.textContent = `✗${time}`;
     statusIndicator.className = "error";
   }
+}
 
-  isRunning = false;
-  runBtn.disabled = false;
+/** Stop the run that is going; the page shows that it stopped. */
+function stopRun(): void {
+  runner?.stop();
+}
+
+/** Run becomes Stop while a run is going; the page's state is on <body> for the tests. */
+function setRunning(on: boolean): void {
+  document.body.dataset.run = on ? "running" : "idle";
+  runBtn.classList.toggle("stop", on);
+  runBtn.title = on ? "Stop the run (Esc)" : "Run (Ctrl+Enter)";
+  runLabel.textContent = on ? "■ Stop" : "▶ Run";
 }
 
 /** Show an error and its notes in the problems panel, or clear it. */
@@ -142,7 +178,7 @@ function populateExamples(): void {
       setSource(example.source);
       setFormat(example.format);
       modeSelect.value = example.mode ?? "unit";
-      runCode();
+      void runCode();
     }
     exampleSelect.value = "";
   });
@@ -151,9 +187,9 @@ function populateExamples(): void {
 // ── Format selector ───────────────────────────────────────────────────────────
 
 /** One tab per format the engine offers; choosing one runs the code in it. */
-function populateFormats(): void {
+function populateFormats(formats: string[]): void {
   formatTabs.replaceChildren(
-    ...getFormats().map((fmt) => {
+    ...formats.map((fmt) => {
       const tab = document.createElement("button");
       tab.type = "button";
       tab.className = "fmt";
@@ -162,12 +198,49 @@ function populateFormats(): void {
       tab.textContent = fmt.toUpperCase();
       tab.addEventListener("click", () => {
         setFormat(fmt);
-        runCode();
+        void runCode();
       });
       return tab;
     }),
   );
   setFormat("yaml");
+}
+
+// ── Step limit ────────────────────────────────────────────────────────────────
+
+/** The step limits on offer; the playground's default is far above the inline examples'. */
+function populateSteps(): void {
+  stepsSelect.replaceChildren(
+    ...STEP_LIMITS.map(([steps, label]) => {
+      const option = document.createElement("option");
+      option.value = String(steps);
+      option.textContent = label;
+      return option;
+    }),
+  );
+  stepsSelect.value = String(DEFAULT_STEPS);
+}
+
+// ── Engine ────────────────────────────────────────────────────────────────────
+
+/**
+ * Compile the engine once and start the evaluator worker
+ * (src/eval-worker.ts) from it; Stop starts a fresh worker from the same
+ * compiled module.
+ */
+async function startRunner(): Promise<void> {
+  // The same URL the engine's own loader uses (src/live.ts), so the hero and the docs share the download.
+  const wasmUrl = new URL("../vendor/engine/eucalypt_bg.wasm", import.meta.url);
+  let module: WebAssembly.Module;
+  try {
+    module = await WebAssembly.compileStreaming(fetch(wasmUrl));
+  } catch {
+    // A server that does not send application/wasm.
+    module = await WebAssembly.compile(await (await fetch(wasmUrl)).arrayBuffer());
+  }
+  const spawn = () => new Worker(new URL("./eval-worker.ts", import.meta.url), { type: "module" });
+  runner = createRunner(spawn, module);
+  await runner.ready;
 }
 
 // ── Share ─────────────────────────────────────────────────────────────────────
@@ -247,13 +320,18 @@ async function initPlayground(hash: string): Promise<void> {
       console.error("Highlighting unavailable:", e);
       return null;
     }),
-    initEvaluator(),
+    startRunner(),
   ]);
-  editor = createEditor(editorContainer, initialSource, highlighter, runCode);
+  editor = createEditor(editorContainer, initialSource, highlighter, () => void runCode());
   output = createOutputView(outputEl);
-  runBtn.addEventListener("click", runCode);
+  runBtn.addEventListener("click", () => (runner?.busy() ? stopRun() : void runCode()));
+  document.addEventListener("keydown", (e) => {
+    // Not when the editor used Esc itself (to close its search or completions).
+    if (e.key === "Escape" && !e.defaultPrevented && runner?.busy()) stopRun();
+  });
 
-  populateFormats();
+  populateFormats(await runner!.ready);
+  populateSteps();
   populateExamples();
   setFormat(initialFormat);
   modeSelect.value = initialMode;
@@ -264,7 +342,7 @@ async function initPlayground(hash: string): Promise<void> {
   loadingOverlay.style.display = "none";
 
   // Open with the output already there, as the design has it.
-  runCode();
+  void runCode();
 }
 
 async function init(): Promise<void> {

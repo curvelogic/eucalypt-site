@@ -1,8 +1,10 @@
 /**
  * Eucalypt WASM evaluator wrapper.
  *
- * Loads the wasm-bindgen package and exposes `run()`, `runExpr()`, and
- * `getFormats()`.
+ * Loads the wasm-bindgen package and exposes `run()` and `runExpr()`, which
+ * evaluate on the page with the engine's default step limit. The site's
+ * inline examples (src/live.ts) use it; the playground runs code in a
+ * worker instead (src/runner.ts).
  */
 
 export interface EvalResult {
@@ -22,14 +24,12 @@ export interface EvalResult {
 
 let evaluateFn: ((source: string, format: string) => string) | null = null;
 let evaluateExprFn: ((source: string, format: string) => string) | null = null;
-let formatsFn: (() => string) | null = null;
 
 export async function initEvaluator(): Promise<void> {
   const mod = await import("../vendor/engine/eucalypt.js");
   await mod.default();
   evaluateFn = mod.evaluate;
   evaluateExprFn = mod.evaluate_expr;
-  formatsFn = mod.formats;
 }
 
 /** Evaluate a unit (declarations) — the default mode. */
@@ -44,9 +44,4 @@ export function runExpr(source: string, format: string): EvalResult {
   if (!evaluateExprFn) throw new Error("Evaluator not initialised");
   const json = evaluateExprFn(source, format);
   return JSON.parse(json) as EvalResult;
-}
-
-export function getFormats(): string[] {
-  if (!formatsFn) return ["yaml", "json", "toml", "text", "edn", "html"];
-  return JSON.parse(formatsFn()) as string[];
 }
