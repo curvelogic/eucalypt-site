@@ -412,6 +412,20 @@ try {
     }
   });
 
+  await check("a docs block too long to run live shows its output and opens in the playground", async () => {
+    await page.goto(new URL("/docs/guide/advent-of-code/", base).href);
+    const block = page.locator("[data-run]").filter({ hasText: "times(+ 3, 100000, 0)" });
+    assert((await block.count()) === 1, `${await block.count()} blocks for times(+ 3, 100000, 0)`);
+    assert((await block.locator("[data-run-out]").textContent()).includes("final: 300000"), "no pre-rendered output");
+    assert((await block.locator(".gg-run-note").textContent()) === "too long to run live", "no note in place of Run live");
+    assert((await block.locator("[data-run-btn]").count()) === 0, "it has a Run live toggle");
+    const href = await block.locator("[data-run-link]").getAttribute("href");
+    assert(href.startsWith("/play/#z="), `playground link ${href}`);
+    // It runs in the playground, at the default limit.
+    await open(new URL(href, base).href);
+    assert((await copied()).includes("final: 300000"), "the playground did not run it");
+  });
+
   await check("docs blocks show their output and load no engine until Run live", async () => {
     const wasm = [];
     const onRequest = (r) => r.url().endsWith(".wasm") && wasm.push(r.url());

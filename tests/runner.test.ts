@@ -126,6 +126,39 @@ describe("runner", () => {
   });
 });
 
+describe("runner, when a worker cannot load", () => {
+  it("does not start worker after worker, and tries again only when asked to run", async () => {
+    const workers: FakeWorker[] = [];
+    const runner = createRunner(() => {
+      const w = new FakeWorker();
+      workers.push(w);
+      return w;
+    }, "MODULE");
+    workers[0].onerror?.({ message: "404" } as ErrorEvent);
+    await expect(runner.ready).rejects.toThrow("404");
+    expect(workers).toHaveLength(1);
+    expect(workers[0].terminated).toBe(true);
+
+    const outcome = runner.run(request);
+    expect(workers).toHaveLength(2);
+    workers[1].onerror?.({ message: "404" } as ErrorEvent);
+    expect(await outcome).toEqual({ kind: "done", result: { success: false, error: { message: "404" } } });
+    expect(workers).toHaveLength(2);
+  });
+
+  it("treats an engine that fails to start the same way", async () => {
+    const workers: FakeWorker[] = [];
+    const runner = createRunner(() => {
+      const w = new FakeWorker();
+      workers.push(w);
+      return w;
+    }, "MODULE");
+    workers[0].reply({ type: "failed", message: "CompileError" });
+    await expect(runner.ready).rejects.toThrow("CompileError");
+    expect(workers).toHaveLength(1);
+  });
+});
+
 describe("playgroundNotes", () => {
   const engineNote =
     "The step limit is 50000000 steps; evaluate_with_options and evaluate_expr_with_options take a max_steps option to raise it.";

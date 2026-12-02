@@ -326,7 +326,8 @@ async function initPlayground(hash: string): Promise<void> {
   output = createOutputView(outputEl);
   runBtn.addEventListener("click", () => (runner?.busy() ? stopRun() : void runCode()));
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && runner?.busy()) stopRun();
+    // Not when the editor used Esc itself (to close its search or completions).
+    if (e.key === "Escape" && !e.defaultPrevented && runner?.busy()) stopRun();
   });
 
   populateFormats(await runner!.ready);

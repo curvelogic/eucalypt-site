@@ -81,6 +81,13 @@ export function createRunner(spawn: () => WorkerLike, module: unknown): Runner {
   let readyResolve!: (formats: string[]) => void;
   let readyReject!: (e: Error) => void;
   let started = false;
+  /**
+   * Set when a worker failed before its engine was ready, so a new one
+   * would most likely fail the same way (the script or engine cannot
+   * load). No worker is started again until the next run asks for one, so
+   * a failure never turns into a loop of workers.
+   */
+  let dead = false;
   const ready = new Promise<string[]>((res, rej) => {
     readyResolve = res;
     readyReject = rej;
@@ -95,15 +102,26 @@ export function createRunner(spawn: () => WorkerLike, module: unknown): Runner {
   const start = () => {
     const w = spawn();
     worker = w;
+    dead = false;
+    let loaded = false;
+    // A worker that never got going: report it, and start no other.
+    const failed = (message: string) => {
+      if (!started) readyReject(new Error(message));
+      settle({ kind: "done", result: { success: false, error: { message } } });
+      w.onmessage = null;
+      w.onerror = null;
+      w.terminate();
+      dead = true;
+    };
     w.onmessage = ({ data }) => {
       if (w !== worker) return;
       const reply = data as WorkerReply;
       if (reply.type === "ready") {
+        loaded = true;
         if (!started) readyResolve(reply.formats);
         started = true;
       } else if (reply.type === "failed") {
-        if (!started) readyReject(new Error(reply.message));
-        settle({ kind: "done", result: { success: false, error: { message: reply.message } } });
+        failed(reply.message);
       } else if (reply.type === "result" && pending?.id === reply.id) {
         settle({ kind: "done", result: reply.result });
         if (reply.broken) restart();
@@ -112,7 +130,8 @@ export function createRunner(spawn: () => WorkerLike, module: unknown): Runner {
     w.onerror = (event) => {
       if (w !== worker) return;
       const message = event.message || "The engine stopped unexpectedly";
-      if (!started) readyReject(new Error(message));
+      if (!loaded) return failed(message);
+      // A worker that was running (out of memory, say): carry on with a fresh one.
       settle({ kind: "done", result: { success: false, error: { message } } });
       restart();
     };
@@ -135,6 +154,9 @@ export function createRunner(spawn: () => WorkerLike, module: unknown): Runner {
       if (pending) {
         settle({ kind: "stopped" });
         restart();
+      } else if (dead) {
+        // Try once more, as the reader asked for a run.
+        start();
       }
       const id = nextId++;
       const message: RunMessage = { type: "run", id, ...request };
