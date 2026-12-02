@@ -85,7 +85,8 @@ body.play {
 #toolbar select:hover {
   border-color: var(--gg-leaf);
 }
-#mode-select {
+#mode-select,
+#steps-select {
   font-weight: 500;
   color: var(--gg-muted);
 }
@@ -146,6 +147,14 @@ body.play {
   font: 11px var(--gg-mono);
   opacity: 0.75;
 }
+/* While a run is going, Run is Stop. */
+.run.stop {
+  color: var(--gg-bg);
+  background: var(--gg-err);
+}
+.run.stop kbd {
+  display: none;
+}
 
 /* ── Source and output ── */
 
@@ -201,6 +210,7 @@ body.play {
 }
 #status-indicator.success { color: var(--gg-ok); }
 #status-indicator.error   { color: var(--gg-err); }
+#status-indicator.running { color: var(--gg-muted); font-weight: 500; }
 
 .tab-btn {
   margin-left: auto;

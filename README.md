@@ -22,7 +22,8 @@ Write and run eucalypt in the browser, with output in YAML, JSON, TOML, text, ED
 ### Features
 
 - **Live editor** — CodeMirror 6, following the site's light or dark theme, with line numbers and tree-sitter syntax highlighting, identical to eucalypt's own highlighted HTML (`cargo xtask highlight-html`)
-- **Instant evaluation** — Eucalypt runs entirely in the browser via WebAssembly
+- **Instant evaluation** — Eucalypt runs entirely in the browser via WebAssembly, in a Web Worker, so the page stays responsive during a long run
+- **Stop and step limit** — while code runs, Run becomes **Stop** (or press Esc) and the status shows the time so far; the step limit defaults to 50 million steps (enough for both parts of most Advent of Code solutions), with 1M, 10M, 500M and No limit on offer. The site's inline examples (the hero and the docs' runnable blocks) keep the engine's 1 million so they fail fast; a docs example that needs more shows its output and opens in the playground instead of running live
 - **Multiple output formats** — YAML, JSON, TOML, text, EDN, HTML; YAML, JSON and TOML output is highlighted in the site's light or dark theme
 - **Built-in examples** — Hello World, list operations, string processing, functions, conditionals, and more
 - **Sharing** — Share your code via URL (state compressed into the hash fragment)

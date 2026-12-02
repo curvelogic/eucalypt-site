@@ -39,6 +39,11 @@
 .gg-run-h a:hover {
   text-decoration: underline;
 }
+/* In place of "Run live" on a block too long to run on the page. */
+.gg-run-note {
+  font: 12px var(--gg-mono);
+  color: var(--gg-muted);
+}
 /*
  * "Run live": a toggle (aria-pressed), drawn as a small switch. Off, it
  * invites a press in leaf green; on, the track fills with leaf and the
