@@ -168,6 +168,11 @@ body.play {
 #output-pane {
   flex: 1;
   min-width: 0;
+  /* When the panes stack on a phone, a flex item's automatic minimum
+     height would grow each pane to the whole of its code, past the bottom
+     of the screen, and nothing would scroll. With none, each pane keeps to
+     its share and its editor scrolls. */
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
