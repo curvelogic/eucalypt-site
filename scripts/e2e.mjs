@@ -25,7 +25,7 @@ import { join } from "node:path";
 import { classesByLine, fragmentClasses } from "./fragment-classes.mjs";
 
 const require = createRequire(import.meta.url);
-const { chromium } = require("playwright");
+const { chromium, devices } = require("playwright");
 
 const root = new URL("..", import.meta.url).pathname;
 const engine = JSON.parse(readFileSync(join(root, "vendor/eucalypt.json"), "utf8"));
@@ -618,6 +618,61 @@ try {
       }
     } finally {
       await phone.close();
+    }
+  });
+
+  await check("on a phone, a long program scrolls by touch in the source and output panes", async () => {
+    const longest = files
+      .map((name) => [name, readFileSync(join(fixtures, `${name}.eu`), "utf8")])
+      .sort((a, b) => b[1].split("\n").length - a[1].split("\n").length)[0][0];
+    const typed = Array.from({ length: 120 }, (_, i) => `line${i}: ${i}`).join("\n");
+    const views = [
+      { name: `#gh= view of ${longest}.eu`, url: `${base}#gh=${engine.repository}/${engine.commit}/examples/aoc25/${longest}.eu`, panes: ["#editor-container"] },
+      { name: "typed-in program", url: base + "#" + Buffer.from(JSON.stringify({ source: typed, format: "yaml" })).toString("base64"), panes: ["#editor-container", "#output"] },
+    ];
+    for (const device of ["iPhone 13", "Pixel 7"]) {
+      const phone = await browser.newContext({ ...devices[device], deviceScaleFactor: shots ? undefined : 1 });
+      const p = await phone.newPage();
+      const touch = await phone.newCDPSession(p);
+      try {
+        for (const view of views) {
+          await p.goto(view.url);
+          await p.waitForSelector("#loading-overlay", { state: "hidden" });
+          await p.waitForFunction(() => document.body.dataset.run !== "running");
+          await p.waitForSelector("#output .cm-line, body.viewing #editor-container .cm-line");
+          for (const pane of view.panes) {
+            const where = `${device}, ${view.name}, ${pane}`;
+            const box = await p.$eval(`${pane} .cm-scroller`, (s) => {
+              const r = s.getBoundingClientRect();
+              return { x: r.x, y: r.y, width: r.width, height: r.height, bottom: r.bottom, vh: innerHeight, more: s.scrollHeight - s.clientHeight };
+            });
+            assert(box.bottom <= box.vh + 0.5, `${where}: the pane ends at ${Math.round(box.bottom)}, below the screen (${box.vh})`);
+            assert(box.more > 0, `${where}: the code is not longer than its pane, so nothing is checked`);
+            // A finger drags the code up.
+            const x = Math.round(box.x + box.width / 2);
+            const y = Math.round(box.y + box.height * 0.8);
+            await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+            for (let i = 1; i <= 10; i++) {
+              await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - i * Math.floor((box.height * 0.6) / 10) }] });
+            }
+            await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+            await p.waitForFunction((pane) => document.querySelector(`${pane} .cm-scroller`).scrollTop > 0, pane, { timeout: 3000 }).catch(() => {
+              throw new Error(`${where}: a touch swipe did not scroll the code`);
+            });
+            // The last line can be brought into sight.
+            await p.$eval(`${pane} .cm-scroller`, (s) => (s.scrollTop = s.scrollHeight));
+            await p.waitForTimeout(100);
+            const last = await p.$eval(`${pane} .cm-content`, (c) => {
+              const lines = c.querySelectorAll(".cm-line");
+              return lines[lines.length - 1].getBoundingClientRect().bottom;
+            });
+            assert(last <= box.vh + 0.5, `${where}: the last line stays below the screen, at ${Math.round(last)}`);
+          }
+          if (shots) await p.screenshot({ path: join(shots, `phone-scroll-${device.replace(/\W+/g, "-")}-${view.panes.length > 1 ? "play" : "gh"}.png`) });
+        }
+      } finally {
+        await phone.close();
+      }
     }
   });
 
