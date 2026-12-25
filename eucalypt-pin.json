@@ -1,5 +1,5 @@
 {
   "comment": "The eucalypt revision the playground's engine, grammar and highlighting stylesheet are built from. scripts/vendor-eucalypt.sh reads it; change commit to upgrade.",
   "repository": "curvelogic/eucalypt",
-  "commit": "6bea294c9ff1196a46e88d3a21d2a743222dc600"
+  "commit": "3510162fccc9949bf107f3e510797452ee669de4"
 }
