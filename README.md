@@ -38,7 +38,7 @@ Write and run eucalypt in the browser, with output in YAML, JSON, TOML, text, ED
 ### Prerequisites
 
 - Node.js 22+
-- Rust with the `wasm32-unknown-unknown` target, and [wasm-pack](https://rustwasm.github.io/wasm-pack/installer/) 0.13
+- Rust, through rustup, which installs the version in `rust-toolchain.toml`, and [wasm-pack](https://rustwasm.github.io/wasm-pack/installer/) 0.13
 
 ### The eucalypt revision
 

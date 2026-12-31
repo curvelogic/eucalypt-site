@@ -326,6 +326,22 @@ try {
     assert((await page.evaluate(() => location.hash)).endsWith("&L26-L29"), "shift-click did not extend");
   });
 
+  await check("#gh= view shows the file plain when the highlighter fails to load", async () => {
+    const grammar = /tree-sitter-eucalypt[^/]*\.wasm/;
+    await page.route(grammar, (route) => route.abort());
+    try {
+      await open(`${base}#gh=${engine.repository}/${engine.commit}/examples/aoc25/day01.eu&L2`);
+      await page.waitForSelector("#editor-container .cm-picked-line");
+      const text = await page.textContent("#editor-container .cm-line");
+      const first = readFileSync(join(root, "vendor/fixtures/day01.eu"), "utf8").split("\n")[0];
+      assert(text === first, `first line reads ${text}`);
+      assert((await page.$$("#editor-container [class*='ts-']")).length === 0, "the file is highlighted");
+      assert(!(await page.isVisible("#view-error")), "an error is shown");
+    } finally {
+      await page.unroute(grammar);
+    }
+  });
+
   await check("#gh= view explains a missing file", async () => {
     await open(`${base}#gh=${engine.repository}/${engine.commit}/no-such-file.eu`);
     const text = await page.textContent("#view-error");

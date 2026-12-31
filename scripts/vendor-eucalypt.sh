@@ -16,6 +16,8 @@
 # Needs git, cargo, the wasm32-unknown-unknown target and wasm-pack.
 # WASM_PACK_NO_OPT=1 skips wasm-opt (a larger engine, for local builds
 # where wasm-pack cannot fetch binaryen); CI always optimises.
+# WASM_PACK_NO_INSTALL=1 stops wasm-pack fetching wasm-bindgen and wasm-opt,
+# which it does not check: both must then be on the PATH. CI sets it.
 # The checkout comes from scripts/fetch-eucalypt.sh: EUCALYPT_DIR names an
 # existing one at the pinned commit; otherwise it is fetched into .eucalypt/.
 set -euo pipefail
@@ -44,6 +46,11 @@ mkdir -p "$out/tree-sitter"
 # Engine
 opt=()
 if [ "${WASM_PACK_NO_OPT:-}" = 1 ]; then opt=(--no-opt); fi
+if [ "${WASM_PACK_NO_INSTALL:-}" = 1 ]; then
+  # Without wasm-opt, wasm-pack would only warn and leave the engine large.
+  command -v wasm-opt >/dev/null || { echo "error: wasm-opt is not on the PATH" >&2; exit 1; }
+  opt+=(--mode no-install)
+fi
 (cd "$src" && wasm-pack build --release "${opt[@]}" --target web --no-pack --out-dir "$out/engine" --out-name eucalypt)
 rm -f "$out/engine/.gitignore"
 
