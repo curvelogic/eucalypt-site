@@ -15,6 +15,7 @@ import { EXAMPLES, exampleFileName } from "./examples";
 import { decodeState, writeStateToUrl, copyShareLink } from "./share";
 import { fetchGitHubFile, fileName, gitHubHash, parseGitHubLink, sourceUrl, type GitHubFile } from "./github";
 import { loadHighlighter } from "./highlight/browser";
+import type { EuHighlighter } from "./highlight/core";
 import { EditorView } from "@codemirror/view";
 
 // ── DOM references ────────────────────────────────────────────────────────────
@@ -278,6 +279,14 @@ function showEngineVersion(): void {
   el.title = `Engine and grammar ${engine.grammar_version} built from ${engine.repository} at ${engine.commit}`;
 }
 
+/** The highlighter, or null if it fails to load: code is then shown plain. */
+function highlighterOrNull(): Promise<EuHighlighter | null> {
+  return loadHighlighter().catch((e) => {
+    console.error("Highlighting unavailable:", e);
+    return null;
+  });
+}
+
 // ── Repository file view ──────────────────────────────────────────────────────
 
 async function initViewer(file: GitHubFile): Promise<void> {
@@ -291,7 +300,7 @@ async function initViewer(file: GitHubFile): Promise<void> {
   document.title = `${file.path} · Eucalypt Playground`;
   try {
     engineState.textContent = "Read-only";
-    const [highlighter, text] = await Promise.all([loadHighlighter(), fetchGitHubFile(file)]);
+    const [highlighter, text] = await Promise.all([highlighterOrNull(), fetchGitHubFile(file)]);
     createViewer(editorContainer, text, highlighter, file.lines, (lines) => {
       const picked = { ...file, lines };
       history.replaceState(null, "", "#" + gitHubHash(picked));
@@ -314,12 +323,8 @@ async function initPlayground(hash: string): Promise<void> {
   const initialFormat = urlState?.format ?? initialExample.format;
   const initialMode = urlState?.mode ?? initialExample.mode ?? "unit";
 
-  // Without highlighting the playground still edits and runs code.
   const [highlighter] = await Promise.all([
-    loadHighlighter().catch((e) => {
-      console.error("Highlighting unavailable:", e);
-      return null;
-    }),
+    highlighterOrNull(),
     startRunner(),
   ]);
   editor = createEditor(editorContainer, initialSource, highlighter, () => void runCode());

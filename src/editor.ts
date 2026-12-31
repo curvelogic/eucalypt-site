@@ -93,13 +93,13 @@ const pickedLines = StateField.define<LineRange | null>({
 });
 
 /**
- * A read-only, highlighted view of a file. Clicking a line number picks
+ * A read-only view of a file, plain if there is no highlighter. Clicking a line number picks
  * that line; shift-click extends the pick to a range.
  */
 export function createViewer(
   container: HTMLElement,
   doc: string,
-  highlighter: EuHighlighter,
+  highlighter: EuHighlighter | null,
   lines: LineRange | null,
   onPick: (lines: LineRange) => void,
 ): EditorView {
@@ -125,7 +125,7 @@ export function createViewer(
         },
       }),
       pickedLines.init(() => lines),
-      treeSitterHighlighting(highlighter),
+      highlighter ? treeSitterHighlighting(highlighter) : [],
       baseTheme,
     ],
   });

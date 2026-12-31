@@ -6,6 +6,7 @@ dist/
 # Built from eucalypt by scripts/vendor-eucalypt.sh
 vendor/
 .eucalypt/
+.eucalypt-tools/
 
 # Beads / Dolt files (added by bd init)
 .dolt/

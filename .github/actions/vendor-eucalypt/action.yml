@@ -12,8 +12,8 @@ runs:
     - name: Rust toolchain
       shell: bash
       run: |
-        rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
-        rustup default stable
+        version="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+        rustup toolchain install "$version" --profile minimal --target wasm32-unknown-unknown
     - name: wasm-pack
       shell: bash
       run: |
@@ -22,6 +22,16 @@ runs:
         echo "c539d91ccab2591a7e975bcf82c82e1911b03335c80aa83d67ad25ed2ad06539  $tarball" | sha256sum -c -
         tar xzf "$tarball" -C "$RUNNER_TEMP"
         echo "$RUNNER_TEMP/wasm-pack-v0.13.1-x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
+    # wasm-pack would fetch wasm-opt and wasm-bindgen itself, unchecked. It uses
+    # the ones on the PATH instead, and WASM_PACK_NO_INSTALL stops it fetching.
+    - name: wasm-opt
+      shell: bash
+      run: |
+        tarball="$RUNNER_TEMP/binaryen.tar.gz"
+        curl -sSfL -o "$tarball" https://github.com/WebAssembly/binaryen/releases/download/version_117/binaryen-version_117-x86_64-linux.tar.gz
+        echo "3dc677006555b355ea2da5e82602065a161d5e83eaefd3f759afa00b96e83212  $tarball" | sha256sum -c -
+        tar xzf "$tarball" -C "$RUNNER_TEMP"
+        echo "$RUNNER_TEMP/binaryen-version_117/bin" >> "$GITHUB_PATH"
     - name: Cache eucalypt build
       uses: actions/cache@v4
       with:
@@ -29,8 +39,20 @@ runs:
           ~/.cargo/registry
           ~/.cargo/git
           .eucalypt/target
-        key: eucalypt-${{ runner.os }}-${{ hashFiles('eucalypt-pin.json') }}
+          .eucalypt-tools
+        key: eucalypt-${{ runner.os }}-${{ hashFiles('eucalypt-pin.json', 'rust-toolchain.toml') }}
         restore-keys: eucalypt-${{ runner.os }}-
+    # From crates.io, at the version in eucalypt's Cargo.lock. Cargo checks
+    # each crate's checksum.
+    - name: wasm-bindgen
+      shell: bash
+      run: |
+        src="$(scripts/fetch-eucalypt.sh)"
+        version="$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p}' "$src/Cargo.lock")"
+        cargo install wasm-bindgen-cli --version "$version" --locked --root .eucalypt-tools
+        echo "$PWD/.eucalypt-tools/bin" >> "$GITHUB_PATH"
     - name: Vendor
       shell: bash
+      env:
+        WASM_PACK_NO_INSTALL: "1"
       run: scripts/vendor-eucalypt.sh ${{ inputs.fixtures == 'true' && '--fixtures' || '' }}
